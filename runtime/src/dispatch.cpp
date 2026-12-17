@@ -66,6 +66,7 @@ std::atomic<uint64_t> g_cache_generation{1};
 // Keep only the owner pointer in static TLS. libnx reserves TLS inside supplied
 // thread stacks, including the64KiB native watchdog/profiler stacks.
 thread_local std::unique_ptr<LookupCache> g_cache;
+thread_local LookupCache* g_cache_raw = nullptr;
 
 CacheSlot& slot_for(LookupCache& cache, uint32_t addr) {
     return cache.slots[(addr * 0x9E3779B1u) >> (32 - kCacheBits)];
@@ -87,18 +88,20 @@ recomp_fn lookup_slow(uint32_t addr) {
 }  // namespace
 
 recomp_fn lookup(uint32_t addr) {
-    const uint64_t generation = g_cache_generation.load(std::memory_order_acquire);
-    if (!g_cache) {
+    const uint64_t generation = g_cache_generation.load(std::memory_order_relaxed);
+    LookupCache* cache = g_cache_raw;
+    if (__builtin_expect(!cache, 0)) {
         g_cache = std::make_unique<LookupCache>();
-        g_cache->generation = generation;
+        cache = g_cache.get();
+        cache->generation = generation;
+        g_cache_raw = cache;
     }
-    LookupCache& cache = *g_cache;
-    if (cache.generation != generation) {
-        for (auto& slot : cache.slots) slot = {};
-        cache.generation = generation;
+    if (__builtin_expect(cache->generation != generation, 0)) {
+        for (auto& slot : cache->slots) slot = {};
+        cache->generation = generation;
     }
-    CacheSlot& c = slot_for(cache, addr);
-    if (c.addr == addr && c.fn) return c.fn;
+    CacheSlot& c = slot_for(*cache, addr);
+    if (__builtin_expect(c.addr == addr && c.fn != nullptr, 1)) return c.fn;
     recomp_fn fn = lookup_slow(addr);
     if (fn && addr) c = {addr, fn};
     return fn;

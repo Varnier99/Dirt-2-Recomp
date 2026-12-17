@@ -272,7 +272,11 @@ if(EXISTS "${DIRT2_GENERATED_DIR}/sources.txt")
   target_include_directories(dirt2_gen PRIVATE "${DIRT2_GENERATED_DIR}/src")
   target_link_libraries(dirt2_gen PUBLIC recomp_runtime)
   # Generated code is machine-written: silence warnings, keep -O2 even in debug.
-  target_compile_options(dirt2_gen PRIVATE -w -O2 -fno-strict-aliasing)
+  if(DIRT2_IOS)
+    target_compile_options(dirt2_gen PRIVATE -w -O3 -mcpu=apple-m2 -g0 -fno-strict-aliasing -fno-stack-protector -fno-math-errno)
+  else()
+    target_compile_options(dirt2_gen PRIVATE -w -O2 -fno-strict-aliasing)
+  endif()
   # x86 memory ordering for the lifted code (acquire loads / release stores).
   option(DIRT2_TSO "Emulate x86 TSO memory ordering in lifted code" ON)
   # Debug: guest write-watch hooks (RECOMP_WATCH=addr[,len] at run time).

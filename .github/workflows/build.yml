@@ -142,31 +142,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos
-            runner: macos-26
-            container: ''
-            target: macos
-            artifact: DiRT2-macOS
-            package: build/package/macos/DiRT2-macOS.zip
           - platform: ios
             runner: macos-26
             container: ''
             target: iphoneos
             artifact: DiRT2-iOS-unsigned
             package: build/package/iphoneos/DiRT2-iOS-unsigned.ipa
-          - platform: android
-            runner: macos-26
-            container: ''
-            target: android-arm64
-            artifact: DiRT2-Android
-            package: build/package/android/DiRT2-android-arm64-debug.apk
-          - platform: switch
-            runner: ubuntu-24.04-arm
-            # Same pinned ARM64 SDK image used by fetch_switch_nvk_sdk.py.
-            container: ghcr.io/autorunhq/switch-dev@sha256:c130418a889d8f9afc3d80c5bda699dfcc83741a22d2f15f800ca5afba17fca1
-            target: switch-nvk
-            artifact: DiRT2-Switch
-            package: build/package/switch/DiRT2-switch.zip
     steps:
       - uses: actions/checkout@v4
         with:

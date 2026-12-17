@@ -661,6 +661,7 @@ int main(int argc, char** argv) {
     // default sync interval. External DXVK_CONFIG can override this default.
     setenv("DXVK_CONFIG", "dxgi.syncInterval = 1", 0);
 #elif defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS) || defined(SDL_PLATFORM_VISIONOS)
+    setenv("DIRT2_COM_CACHE", "1", 0);
     // The game data is copied into the app's Documents folder (Finder or the
     // Files app): either the "Dirt 2" folder itself or its contents.
     if (dir.empty())

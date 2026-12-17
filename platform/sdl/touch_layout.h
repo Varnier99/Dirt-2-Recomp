@@ -23,24 +23,30 @@ public:
     // SDL touch and finger IDs together identify a contact across devices.
     std::map<std::pair<uint64_t,uint64_t>, Contact> contacts;
     float width=0, height=0;
+    float userScale=1.0f;
+    Rect minusBtn{}, plusBtn{};
     void resize(float w, float h, Rect safe) {
         contacts.clear(); width=w; height=h;
-        // Use points on HiDPI devices, matching UIKit's sizing in the reference.
-        const float inset=14, bottom=std::max(18.f, h-safe.y-safe.h+12);
+        // Scale proportionally for tablets (e.g. iPad Pro) and user live resize.
+        const float baseScale=std::clamp(h/430.f,1.0f,1.75f);
+        const float s=std::clamp(baseScale*std::clamp(userScale,0.60f,2.20f),0.65f,2.60f);
+        const float inset=14.f*std::min(s,1.5f), bottom=std::max(18.f*std::min(s,1.5f), h-safe.y-safe.h+12.f);
         const float left=safe.x+inset, right=w-safe.x-safe.w+inset;
-        const float gap=std::max(88.f,std::min(std::clamp(w*.22f,132.f,220.f),w-left-right-192));
-        const float cluster=std::min(320.f,(w-left-right-gap)*.5f);
-        const float dp=std::clamp(std::min(h*.32f,cluster*.47f),80.f,132.f);
-        const float stick=std::clamp(std::min(h*.25f,cluster*.36f),64.f,104.f);
-        const float face=std::clamp(dp*.34f,34.f,46.f);
+        const float gap=std::max(72.f,std::min(std::clamp(w*.18f,108.f,220.f),w-left-right-192.f));
+        const float cluster=std::min(320.f*s,(w-left-right-gap)*.5f);
+        const float dp=std::clamp(std::min(h*.32f*std::min(userScale,1.6f),cluster*.47f),72.f,132.f*s);
+        const float stick=std::clamp(std::min(h*.25f*std::min(userScale,1.6f),cluster*.36f),58.f,104.f*s);
+        const float face=std::clamp(dp*.34f,30.f,46.f*s);
         const float offset=(face+std::max(10.f,face*.24f))/std::sqrt(2.f), span=offset*2+face;
-        const float sh=cluster<160?32:36, sw=std::min(80.f,(cluster-8)/2);
-        const float upper=std::max(dp,span), stack=28+8+stick;
-        const float body=upper+stick+8>cluster?upper+14+stack:std::max(upper+18,stack);
-        const float base=h-bottom, top=base-sh-14-body, controls=top+sh+14;
+        const float sh=std::clamp((cluster<160?32.f:36.f)*std::min(s,1.6f),28.f,58.f);
+        const float sw=std::min(80.f*s,(cluster-8.f)/2.f);
+        const float lsH=std::clamp(28.f*std::min(s,1.5f),24.f,42.f);
+        const float upper=std::max(dp,span), stack=lsH+8.f+stick;
+        const float body=upper+stick+8.f>cluster?upper+14.f+stack:std::max(upper+18.f,stack);
+        const float base=h-bottom, top=std::max(safe.y+12.f, base-sh-14.f-body), controls=top+sh+14.f;
         const float rx=w-right-cluster;
-        rects[LT]={left,top,sw,sh}; rects[LB]={left+sw+8,top,sw,sh};
-        rects[RT]={w-right-sw,top,sw,sh}; rects[RB]={w-right-sw*2-8,top,sw,sh};
+        rects[LT]={left,top,sw,sh}; rects[LB]={left+sw+8.f,top,sw,sh};
+        rects[RT]={w-right-sw,top,sw,sh}; rects[RB]={w-right-sw*2.f-8.f,top,sw,sh};
         rects[Dpad]={left,controls,dp,dp};
         auto center=[&](Control c,float x,float y,float a,float b) { rects[c]={x-a/2,y-b/2,a,b}; };
         const float fx=w-right-span/2, fy=controls+span/2;
@@ -48,12 +54,16 @@ public:
         center(A,fx,fy+offset,face,face); center(X,fx-offset,fy,face,face);
         rects[LeftStick]={left+cluster-stick,base-stick,stick,stick};
         rects[RightStick]={rx,base-stick,stick,stick};
-        center(LS,rects[LeftStick].cx(),base-stick-8-14,std::min(48.f,stick),28);
-        center(RS,rects[RightStick].cx(),base-stick-8-14,std::min(48.f,stick),28);
-        // XInput has no PS button: retain the reference's center gap.
-        const float meta=std::min(gap<180?40.f:62.f,(gap-44-16)/2);
-        center(Back,w/2-30-meta/2,base-15,meta,30);
-        center(Start,w/2+30+meta/2,base-15,meta,30);
+        center(LS,rects[LeftStick].cx(),base-stick-8.f-lsH/2.f,std::min(48.f*s,stick),lsH);
+        center(RS,rects[RightStick].cx(),base-stick-8.f-lsH/2.f,std::min(48.f*s,stick),lsH);
+        const float metaH=std::clamp(30.f*std::min(s,1.5f),26.f,44.f);
+        const float meta=std::min((gap<180?40.f:62.f)*std::min(s,1.5f),(gap-44.f-16.f)/2.f);
+        center(Back,w/2-30.f-meta/2,base-metaH/2,meta,metaH);
+        center(Start,w/2+30.f+meta/2,base-metaH/2,meta,metaH);
+        const float rzW=std::clamp(34.f*baseScale,32.f,52.f), rzH=std::clamp(26.f*baseScale,26.f,40.f);
+        const float rzY=safe.y+10.f;
+        minusBtn={w/2-rzW-6.f,rzY,rzW,rzH};
+        plusBtn={w/2+6.f,rzY,rzW,rzH};
     }
     int hit(float x,float y,bool buttonsOnly=false) const {
         const int end=buttonsOnly?Dpad:Count;

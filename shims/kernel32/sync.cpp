@@ -246,15 +246,47 @@ bool log_waits() {
     return on;
 }
 
-STDCALL(kernel32, WaitForSingleObject, 2) {
-    const auto t0 = Clock::now();
-    const uint32_t r = wait_handles({a[0]}, false, a[1]);
-    if (log_waits()) {
-        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
-        if (ms >= 50)
-            rt::log("t%u WaitForSingleObject(%X, %d) = %X after %lld ms [from %08X]", rt::current_thread_id(), a[0],
-                    int32_t(a[1]), r, (long long)ms, rd32(c->esp));
+uint32_t wait_single(uint32_t h, uint32_t timeout_ms) {
+    auto obj = handle_as<Waitable>(h);
+    if (__builtin_expect(!obj, 0)) {
+        set_last_error(ERROR_INVALID_HANDLE);
+        return WAIT_FAILED;
     }
+    const uint32_t tid = rt::current_thread_id();
+    std::unique_lock lk(g_wmu);
+    if (obj->signaled(tid)) {
+        obj->acquire(tid);
+        return 0;
+    }
+    if (timeout_ms == 0) return WAIT_TIMEOUT;
+    const auto end = timeout_ms == INFINITE ? Clock::time_point::max() : Clock::now() + std::chrono::milliseconds(timeout_ms);
+    Waiter self;
+    obj->waiters.push_back(&self);
+    struct Unregister {
+        Waitable* o;
+        Waiter* w;
+        ~Unregister() { std::erase(o->waiters, w); }
+    } unregister{obj.get(), &self};
+    for (;;) {
+        if (obj->signaled(tid)) {
+            obj->acquire(tid);
+            return 0;
+        }
+        const auto wake = std::min(end, obj->deadline());
+        if (Clock::now() >= end) return WAIT_TIMEOUT;
+        if (wake == Clock::time_point::max()) self.cv.wait(lk);
+        else self.cv.wait_until(lk, wake);
+    }
+}
+
+STDCALL(kernel32, WaitForSingleObject, 2) {
+    if (__builtin_expect(!log_waits(), 1)) return wait_single(a[0], a[1]);
+    const auto t0 = Clock::now();
+    const uint32_t r = wait_single(a[0], a[1]);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+    if (ms >= 50)
+        rt::log("t%u WaitForSingleObject(%X, %d) = %X after %lld ms [from %08X]", rt::current_thread_id(), a[0],
+                int32_t(a[1]), r, (long long)ms, rd32(c->esp));
     return r;
 }
 STDCALL(kernel32, WaitForMultipleObjects, 4) {

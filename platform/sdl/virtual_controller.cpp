@@ -1,6 +1,9 @@
 #include "virtual_controller.h"
 #include "touch_layout.h"
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
+#include <string>
 #include <string_view>
 
 namespace platform::touch {
@@ -88,7 +91,10 @@ std::array<uint8_t,7> glyph(char c) {
     case 'L': return {16,16,16,16,16,16,31}; case 'R': return {30,17,17,30,20,18,17};
     case 'S': return {15,16,16,14,1,1,30}; case 'T': return {31,4,4,4,4,4,4};
     case 'X': return {17,17,10,4,10,17,17}; case 'Y': return {17,17,10,4,4,4,4};
-    case '3': return {30,1,1,14,1,1,30}; default: return {};
+    case '3': return {30,1,1,14,1,1,30};
+    case '-': return {0,0,0,31,0,0,0};
+    case '+': return {0,4,4,31,4,4,0};
+    default: return {};
     }
 }
 void label(Frame& f,Rect r,std::string_view text,uint32_t color=white) {
@@ -102,7 +108,31 @@ void label(Frame& f,Rect r,std::string_view text,uint32_t color=white) {
     }
 }
 }
-void attach(SDL_Window* w) { std::lock_guard lock(mutex); window=w; focused=true; visible=false; layout.width=0; cancel(); }
+std::string scale_path() {
+    if (const char* d = std::getenv("DIRT2_DATA_DIR"); d && *d) return std::string(d) + "/touch_scale.txt";
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)
+    if (const char* docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS); docs && *docs) return std::string(docs) + "touch_scale.txt";
+#endif
+    return {};
+}
+void load_scale() {
+    const std::string p = scale_path();
+    if (p.empty()) return;
+    if (std::FILE* f = std::fopen(p.c_str(), "r")) {
+        float v = 1.0f;
+        if (std::fscanf(f, "%f", &v) == 1) layout.userScale = std::clamp(v, 0.60f, 2.20f);
+        std::fclose(f);
+    }
+}
+void save_scale() {
+    const std::string p = scale_path();
+    if (p.empty()) return;
+    if (std::FILE* f = std::fopen(p.c_str(), "w")) {
+        std::fprintf(f, "%.2f\n", layout.userScale);
+        std::fclose(f);
+    }
+}
+void attach(SDL_Window* w) { std::lock_guard lock(mutex); window=w; focused=true; visible=false; layout.width=0; load_scale(); cancel(); }
 void detach(SDL_Window* w) { std::lock_guard lock(mutex); if(window==w) { window=nullptr; visible=false; cancel(); } }
 void update() {
     std::lock_guard lock(mutex);
@@ -131,7 +161,21 @@ void event(const SDL_Event& e) {
     if(e.type==SDL_EVENT_FINGER_DOWN || e.type==SDL_EVENT_FINGER_MOTION || e.type==SDL_EVENT_FINGER_UP || e.type==SDL_EVENT_FINGER_CANCELED) {
         if(e.tfinger.windowID!=wid || e.tfinger.touchID==SDL_MOUSE_TOUCHID) return;
         float x=e.tfinger.x*layout.width,y=e.tfinger.y*layout.height;
-        if(e.type==SDL_EVENT_FINGER_DOWN) layout.down(e.tfinger.touchID,e.tfinger.fingerID,x,y);
+        if(e.type==SDL_EVENT_FINGER_DOWN) {
+            if(layout.minusBtn.contains(x,y,6.f)) {
+                layout.userScale=std::clamp(layout.userScale-0.10f,0.60f,2.20f);
+                layout.resize(layout.width,layout.height,{float(lastSafe.x),float(lastSafe.y),float(lastSafe.w),float(lastSafe.h)});
+                save_scale();
+                return;
+            }
+            if(layout.plusBtn.contains(x,y,6.f)) {
+                layout.userScale=std::clamp(layout.userScale+0.10f,0.60f,2.20f);
+                layout.resize(layout.width,layout.height,{float(lastSafe.x),float(lastSafe.y),float(lastSafe.w),float(lastSafe.h)});
+                save_scale();
+                return;
+            }
+            layout.down(e.tfinger.touchID,e.tfinger.fingerID,x,y);
+        }
         else if(e.type==SDL_EVENT_FINGER_MOTION) layout.move(e.tfinger.touchID,e.tfinger.fingerID,x,y);
         else layout.contacts.erase({e.tfinger.touchID,e.tfinger.fingerID});
     }
@@ -179,6 +223,8 @@ Frame frame() {
         Rect knob{r.cx()+x*r.w*.23f-r.w*.24f,r.cy()-y*r.w*.23f-r.w*.24f,r.w*.48f,r.w*.48f};
         shape(f,knob,true,white,0xc2000000); label(f,knob,i==LeftStick?"L":"R");
     }
+    shape(f,layout.minusBtn,false,0x90ffffff,0x55000000); label(f,layout.minusBtn,"-",0xc7ffffff);
+    shape(f,layout.plusBtn,false,0x90ffffff,0x55000000); label(f,layout.plusBtn,"+",0xc7ffffff);
     return f;
 }
 }
